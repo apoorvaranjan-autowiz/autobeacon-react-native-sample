@@ -1,10 +1,10 @@
-const { getDefaultConfig, mergeConfig } = require('@react-native/metro-config')
-const path = require('path')
+const { getDefaultConfig, mergeConfig } = require('@react-native/metro-config');
+const path = require('path');
 
-const root = path.resolve(__dirname, '..')
+const root = path.resolve(__dirname, '..');
 
-const defaultConfig = getDefaultConfig(__dirname)
-const { assetExts, sourceExts } = defaultConfig.resolver
+const defaultConfig = getDefaultConfig(__dirname);
+const { assetExts, sourceExts } = defaultConfig.resolver;
 
 const config = {
   watchFolders: [root],
@@ -27,4 +27,4 @@ const config = {
   },
 };
 
-module.exports = mergeConfig(defaultConfig, config)
+module.exports = mergeConfig(defaultConfig, config);
