@@ -7,37 +7,37 @@ import COLORS from '../../const/colors';
 import Logo from '../../assets/logo.svg';
 
 const SplashScreen = ({ navigation }: any) => {
-  const getItemAsync = async (key: string): Promise<string> => {
-    const value = await AsyncStorage.getItem(key);
-    return value ?? '';
-  };
+  useEffect(() => {
+    const getItemAsync = async (key: string): Promise<string> => {
+      const value = await AsyncStorage.getItem(key);
+      return value ?? '';
+    };
 
-  const checkLoginStatus = async () => {
-    try {
-      const isUserLoggedIn = await getItemAsync('isUserLoggedIn');
+    const checkLoginStatus = async () => {
+      try {
+        const isUserLoggedIn = await getItemAsync('isUserLoggedIn');
 
-      if (isUserLoggedIn === 'true') {
-        navigation.reset({
-          index: 0,
-          routes: [{ name: 'TripSummaryScreen' }],
-        });
-      } else {
+        if (isUserLoggedIn === 'true') {
+          navigation.reset({
+            index: 0,
+            routes: [{ name: 'TripSummaryScreen' }],
+          });
+        } else {
+          navigation.reset({
+            index: 0,
+            routes: [{ name: 'LoginScreen' }],
+          });
+        }
+      } catch (error) {
         navigation.reset({
           index: 0,
           routes: [{ name: 'LoginScreen' }],
         });
       }
-    } catch (error) {
-      navigation.reset({
-        index: 0,
-        routes: [{ name: 'LoginScreen' }],
-      });
-    }
-  };
+    };
 
-  useEffect(() => {
     setTimeout(checkLoginStatus, 2500);
-  }, []);
+  }, [navigation]);
 
   return (
     <SafeAreaView style={styles.container} edges={['left', 'right']}>
