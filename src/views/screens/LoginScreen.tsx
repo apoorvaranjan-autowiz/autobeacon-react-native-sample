@@ -1,146 +1,255 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Keyboard,
   KeyboardAvoidingView,
-  ScrollView,
-  View,
-  Text,
-  Alert,
-  StyleSheet,
   Platform,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
   TouchableOpacity,
-  ActivityIndicator,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import COLORS from '../../const/colors';
-import Input from '../components/Input';
-import Logo from '../../assets/logo.svg';
+import BrandDesciptionImg from '../../assets/img_brand_description.svg';
+import { authenticateUser, saveAuthSession } from '../../utils/auth';
+
+type InputField = 'name' | 'identifier';
 
 const LoginScreen = ({ navigation }: any) => {
+  const isMountedRef = useRef(true);
+  const identifierInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+
   const [loading, setLoading] = useState(false);
+  const [focusedField, setFocusedField] = useState<InputField | null>(null);
+  const [inputs, setInputs] = useState({ name: '', identifier: '' });
+  const [errors, setErrors] = useState<{
+    name?: string | null;
+    identifier?: string | null;
+  }>({});
 
-  const [inputs, setInputs] = useState({ name: '', email: '', password: '' });
-  const [errors, setErrors]: any = useState({});
+  useEffect(() => {
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
-  const handleOnChange = (text: any, input: string) => {
-    setInputs((prevState: any) => ({ ...prevState, [input]: text }));
+  const handleOnChange = (text: string, field: InputField) => {
+    setInputs((prevState) => ({ ...prevState, [field]: text }));
+    if (errors[field]) {
+      setErrors((prevState) => ({ ...prevState, [field]: null }));
+    }
   };
-  const handleError = (errorMessage: any, input: string) => {
-    setErrors((prevState: any) => ({ ...prevState, [input]: errorMessage }));
+
+  const handleError = (errorMessage: string | null, field: InputField) => {
+    setErrors((prevState) => ({ ...prevState, [field]: errorMessage }));
   };
 
   const validate = () => {
+    if (loading) {
+      return;
+    }
+
     Keyboard.dismiss();
 
+    const trimmedName = inputs.name.trim();
+    const trimmedIdentifier = inputs.identifier.trim();
     let valid = true;
 
-    if (!inputs.name) {
+    if (!trimmedName) {
       handleError('Please enter your name', 'name');
       valid = false;
     }
 
-    if (!inputs.email) {
-      handleError('Please enter your email', 'email');
-      valid = false;
-    } else if (!/\S+@\S+\.\S+/.test(inputs.email)) {
-      handleError('Please enter a valid email', 'email');
-      valid = false;
-    }
-
-    if (!inputs.password) {
-      handleError('Please enter your password', 'password');
+    if (!trimmedIdentifier) {
+      handleError('Please enter your unique identifier', 'identifier');
       valid = false;
     }
 
     if (valid) {
-      register();
+      signIn(trimmedName, trimmedIdentifier);
     }
   };
 
-  const register = async () => {
+  const signIn = async (name: string, identifier: string) => {
     setLoading(true);
 
     try {
-      await AsyncStorage.setMany({
-        loggedInUserName: inputs.name,
-        loggedInUserEmail: inputs.email,
-        loggedInUserPassword: inputs.password,
-        isUserLoggedIn: 'true',
-      });
+      const authResult = await authenticateUser(name, identifier);
+
+      if (!isMountedRef.current) {
+        return;
+      }
+
+      if (authResult.status === 'invalid_credentials') {
+        setLoading(false);
+        Alert.alert(
+          'Registration Failed',
+          "Credentials Don't Match. Please try again with correct credentials."
+        );
+        return;
+      }
+
+      if (authResult.status === 'error') {
+        setLoading(false);
+        Alert.alert(
+          'ERROR!',
+          'Some error occurred while signing in. Please try again.'
+        );
+        return;
+      }
+
+      await saveAuthSession(name, identifier, authResult.tripSummary);
+
+      if (!isMountedRef.current) {
+        return;
+      }
 
       setLoading(false);
 
       navigation.reset({
         index: 0,
-        routes: [{ name: 'TripSummaryScreen' }],
+        routes: [
+          {
+            name: 'MainTabs',
+            params: { tripSummary: authResult.tripSummary },
+          },
+        ],
       });
-    } catch (error) {
-      setLoading(false);
+    } catch {
+      if (!isMountedRef.current) {
+        return;
+      }
 
-      Alert.alert('ERROR!', 'Failed to save user data.');
+      setLoading(false);
+      Alert.alert('ERROR!', 'Failed to save user data. Please try again.');
     }
   };
 
-  if (loading) {
-    return (
-      <View style={styles.loaderContainer}>
-        <View style={styles.loader}>
-          <ActivityIndicator size="large" color={COLORS.accent} />
-          <Text style={{ marginTop: 16 }}>
-            Please wait... This may take a moment!
-          </Text>
-        </View>
-      </View>
-    );
-  }
+  const getInputBorderColor = (field: InputField) => {
+    if (errors[field]) {
+      return COLORS.error;
+    }
+    if (focusedField === field) {
+      return COLORS.accent;
+    }
+    return COLORS.textDarkSecondary;
+  };
 
   return (
-    <SafeAreaView style={styles.container} edges={['left', 'right']}>
+    <SafeAreaView
+      style={styles.container}
+      edges={['top', 'left', 'right', 'bottom']}
+    >
+      <StatusBar barStyle="dark-content" />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1 }}
+        style={styles.flexContainer}
       >
         <ScrollView
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: 24 }}
+          contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.bannerContainer}>
-            <Logo width={176} height={176} />
-            <Text style={styles.bannerText}>Encourages Safe Driving</Text>
+          {/* Horizontal Brand Lockup */}
+          <View style={styles.imageContainer}>
+            <BrandDesciptionImg
+              width="100%"
+              height={54}
+              preserveAspectRatio="xMidYMid meet"
+            />
           </View>
-          <View style={{ paddingHorizontal: 12 }}>
-            <Input
-              error={errors.name}
-              placeholder="Enter your name"
-              autoCapitalize="words"
-              onChangeText={(text: any) => handleOnChange(text, 'name')}
-              onFocus={() => handleError(null, 'name')}
-            />
-            <Input
-              error={errors.email}
-              placeholder="Enter your email"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              onChangeText={(text: any) => handleOnChange(text, 'email')}
-              onFocus={() => handleError(null, 'email')}
-            />
-            <Input
-              error={errors.password}
-              password
-              placeholder="Enter your password"
-              autoCapitalize="none"
-              onChangeText={(text: any) => handleOnChange(text, 'password')}
-              onFocus={() => handleError(null, 'password')}
-            />
-            <TouchableOpacity style={styles.button} onPress={validate}>
-              <Text style={styles.buttonText}>Sign In</Text>
+
+          {/* Centered Heading */}
+          <Text style={styles.welcomeTitle}>Welcome Back!</Text>
+
+          {/* Form */}
+          <View style={styles.formContainer}>
+            <View style={styles.fieldGroup}>
+              <TextInput
+                style={[
+                  styles.input,
+                  { borderColor: getInputBorderColor('name') },
+                ]}
+                value={inputs.name}
+                placeholder="Name*"
+                placeholderTextColor={COLORS.textDarkSecondary}
+                autoCapitalize="words"
+                autoCorrect={false}
+                returnKeyType="next"
+                cursorColor={COLORS.primary}
+                submitBehavior="submit"
+                editable={!loading}
+                onChangeText={(text) => handleOnChange(text, 'name')}
+                onFocus={() => {
+                  setFocusedField('name');
+                  handleError(null, 'name');
+                }}
+                onBlur={() => setFocusedField(null)}
+                onSubmitEditing={() => identifierInputRef.current?.focus()}
+              />
+              {errors.name ? (
+                <Text style={styles.errorText}>{errors.name}</Text>
+              ) : null}
+            </View>
+
+            <View style={styles.fieldGroup}>
+              <TextInput
+                ref={identifierInputRef}
+                style={[
+                  styles.input,
+                  { borderColor: getInputBorderColor('identifier') },
+                ]}
+                value={inputs.identifier}
+                placeholder="Unique Identifier*"
+                placeholderTextColor={COLORS.textDarkSecondary}
+                autoCapitalize="none"
+                autoCorrect={false}
+                cursorColor={COLORS.primary}
+                returnKeyType="done"
+                editable={!loading}
+                onChangeText={(text) => handleOnChange(text, 'identifier')}
+                onFocus={() => {
+                  setFocusedField('identifier');
+                  handleError(null, 'identifier');
+                }}
+                onBlur={() => setFocusedField(null)}
+                onSubmitEditing={validate}
+              />
+              {errors.identifier ? (
+                <Text style={styles.errorText}>{errors.identifier}</Text>
+              ) : null}
+            </View>
+
+            <TouchableOpacity
+              style={[styles.button, loading && styles.buttonDisabled]}
+              onPress={validate}
+              disabled={loading}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel="Login"
+            >
+              <Text style={styles.buttonText}>LOGIN</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {loading ? (
+        <View style={styles.loaderOverlay}>
+          <View style={styles.loader}>
+            <ActivityIndicator size="large" color={COLORS.accent} />
+            <Text style={styles.loaderText}>
+              Please wait... This may take a moment!
+            </Text>
+          </View>
+        </View>
+      ) : null}
     </SafeAreaView>
   );
 };
@@ -148,13 +257,79 @@ const LoginScreen = ({ navigation }: any) => {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.backgroundLightPrimary,
   },
-  loaderContainer: {
+  flexContainer: {
     flex: 1,
+  },
+  scrollContent: {
+    flexGrow: 1,
+    paddingHorizontal: 12,
+    paddingTop: 48,
+    paddingBottom: 24,
+  },
+  imageContainer: {
+    width: '100%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 40,
+  },
+  welcomeTitle: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: COLORS.textDarkPrimary,
+    textAlign: 'center',
+    marginBottom: 32,
+  },
+  formContainer: {
+    width: '100%',
+  },
+  fieldGroup: {
+    marginBottom: 12,
+  },
+  input: {
+    width: '100%',
+    height: 56,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 16,
+    fontSize: 14,
+    color: COLORS.textDarkPrimary,
+    backgroundColor: COLORS.backgroundLightPrimary,
+  },
+  errorText: {
+    marginTop: 4,
+    marginLeft: 2,
+    fontSize: 12,
+    color: COLORS.error,
+  },
+  button: {
+    width: '100%',
+    height: 56,
+    borderRadius: 8,
+    backgroundColor: COLORS.primary,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: COLORS.overlay,
+    marginTop: 4,
+  },
+  buttonDisabled: {
+    opacity: 0.7,
+  },
+  buttonText: {
+    fontSize: 14,
+    fontWeight: '600',
+    letterSpacing: 0.5,
+    color: COLORS.textLightPrimary,
+  },
+  loaderOverlay: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: COLORS.darkOverlay,
   },
   loader: {
     marginHorizontal: 24,
@@ -162,36 +337,12 @@ const styles = StyleSheet.create({
     paddingVertical: 24,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.backgroundLightPrimary,
     borderRadius: 8,
   },
-  bannerContainer: {
-    width: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 24,
-    paddingTop: 64,
-    paddingBottom: 24,
-    backgroundColor: COLORS.primary,
-  },
-  bannerText: {
-    fontSize: 20,
-    fontWeight: 'normal',
-    color: COLORS.white,
-  },
-  button: {
-    width: '100%',
-    height: 56,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    borderRadius: 8,
-    backgroundColor: COLORS.accent,
-  },
-  buttonText: {
-    textAlign: 'center',
-    fontSize: 16,
-    color: COLORS.white,
+  loaderText: {
+    marginTop: 16,
+    color: COLORS.textDarkPrimary,
   },
 });
 

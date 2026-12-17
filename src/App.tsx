@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
-  PermissionsAndroid,
+  Appearance,
+  AppState,
   Platform,
+  StatusBar,
   StyleSheet,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import {
@@ -11,11 +12,18 @@ import {
   createNavigationContainerRef,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { requestNotifications } from 'react-native-permissions';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import Geocoder from 'react-native-geocoding';
-import Icon from 'react-native-vector-icons/MaterialCommunityIcons';
 import notifee, { AndroidImportance, EventType } from '@notifee/react-native';
-import messaging from '@react-native-firebase/messaging';
+import {
+  getAPNSToken,
+  getInitialNotification,
+  getMessaging,
+  getToken,
+  onMessage,
+  onNotificationOpenedApp,
+  setBackgroundMessageHandler,
+} from '@react-native-firebase/messaging';
 import PushNotificationIOS from '@react-native-community/push-notification-ios';
 import {
   getCrashlytics,
@@ -23,17 +31,19 @@ import {
   recordError,
 } from '@react-native-firebase/crashlytics';
 
-import SplashScreen from './views/screens/SplashScreen';
+import {
+  getAnalytics,
+  setAnalyticsCollectionEnabled,
+} from '@react-native-firebase/analytics';
+
 import LoginScreen from './views/screens/LoginScreen';
-import TripSummaryScreen from './views/screens/TripSummaryScreen';
 import {
   AutoBeacon,
-  HomeScreen,
-  AllTripsScreen,
+  MainTabNavigator,
+  AllNotificationsScreen,
   TripDetailScreen,
   TripMapScreen,
   TripTrendScreen,
-  SettingsScreen,
   PermissionSettingsScreen,
   AISummaryScreen,
   DrivingTutorialsScreen,
@@ -41,6 +51,14 @@ import {
 } from '@autobeacon/autobeacon-react-native';
 
 import COLORS from './const/colors';
+import {
+  STORAGE_KEYS,
+  authenticateUser,
+  clearAuthSession,
+  getStoredAuthSession,
+  saveAuthSession,
+  type TripSummary,
+} from './utils/auth';
 
 // Initializing Geocoder with your Google Maps API key
 Geocoder.init('AIzaSyAq5vmfRKcAsAKeAVQ2qhQh01dN4LFqlC4');
@@ -49,26 +67,34 @@ const Stack = createNativeStackNavigator();
 
 export const navigationRef = createNavigationContainerRef<any>();
 
-const requestNotificationPermissionForIos = async () => {
-  await requestNotifications(['alert', 'sound', 'badge']);
-};
+const TAB_NOTIFICATION_SCREENS = new Set([
+  'HomeScreen',
+  'AllTripsScreen',
+  'SettingsScreen',
+]);
+
+const STACK_NOTIFICATION_SCREENS = new Set([
+  'AllNotificationsScreen',
+  'TripDetailScreen',
+  'TripMapScreen',
+  'TripTrendScreen',
+  'PermissionSettingsScreen',
+  'AISummaryScreen',
+  'DrivingTutorialsScreen',
+  'DrivingAlertsScreen',
+]);
 
 const sendLocalNotification = async (
   screenName: string,
   title?: string,
   subtitle?: string | null
 ) => {
-  // 1. Request permission (prompts on iOS & Android 13+)
-  await notifee.requestPermission();
-
-  // 2. Create channel (required on Android, no-op on iOS)
   const channelId = await notifee.createChannel({
     id: 'default',
     name: 'Default Notifications',
     importance: AndroidImportance.HIGH,
   });
 
-  // 3. Display notification on both Android and iOS
   await notifee.displayNotification({
     title: title ? `${title}test` : 'Hello!',
     body: subtitle ? subtitle : 'Local Notification from react-native app',
@@ -91,39 +117,50 @@ const sendLocalNotification = async (
   });
 };
 
-const navigateFromNotificationData = (data?: {
+const navigateFromNotificationData = async (data?: {
   [key: string]: string | number | object;
 }) => {
-  if (data?.screen && navigationRef.isReady()) {
-    const { screen, ...params } = data;
-    navigationRef.navigate(screen as string, params);
+  const screen = typeof data?.screen === 'string' ? data.screen : '';
+  if (!screen || !navigationRef.isReady()) {
+    return;
+  }
+
+  const isTabScreen = TAB_NOTIFICATION_SCREENS.has(screen);
+  const isStackScreen = STACK_NOTIFICATION_SCREENS.has(screen);
+  if (!isTabScreen && !isStackScreen) {
+    return;
+  }
+
+  const isLoggedIn =
+    (await AsyncStorage.getItem(STORAGE_KEYS.IS_LOGGED_IN)) === 'true';
+  if (!isLoggedIn) {
+    return;
+  }
+
+  const params = { ...data };
+  delete params.screen;
+  if (isTabScreen) {
+    navigationRef.navigate('MainTabs', { screen, params });
+  } else {
+    navigationRef.navigate(screen, params);
   }
 };
 
-const SettingsHeaderButton = ({ onPress }: { onPress: () => void }) => (
-  <TouchableOpacity onPress={onPress}>
-    <Icon name="cog" size={24} color={COLORS.white} />
-  </TouchableOpacity>
-);
-
-const getHomeScreenOptions = ({ navigation }: { navigation: any }) => ({
-  title: 'AutoBeacon SDK',
-  headerRight: () => (
-    <SettingsHeaderButton
-      onPress={() => navigation.navigate('SettingsScreen')}
-    />
-  ),
-});
-
 const App = () => {
-  const [isSdkReady, setIsSdkReady] = useState(false);
+  const [isAppReady, setIsAppReady] = useState(false);
+  const [initialRoute, setInitialRoute] = useState<'LoginScreen' | 'MainTabs'>(
+    'LoginScreen'
+  );
+  const [initialTripSummary, setInitialTripSummary] =
+    useState<TripSummary | null>(null);
 
   const getFCMToken = async () => {
     try {
+      const messagingInstance = getMessaging();
       const token =
         Platform.OS === 'android'
-          ? await messaging().getToken()
-          : await messaging().getAPNSToken();
+          ? await getToken(messagingInstance)
+          : await getAPNSToken(messagingInstance);
 
       AutoBeacon.logSomething(
         'DEBUG',
@@ -140,49 +177,49 @@ const App = () => {
   };
 
   const handleNavigationReady = async () => {
-    // Handle notification tap when app was completely closed (killed)
     const initialNotification = await notifee.getInitialNotification();
     const data = initialNotification?.notification?.data;
     console.log('data received on tap ', data);
-    navigateFromNotificationData(data);
+    await navigateFromNotificationData(data);
   };
 
   useEffect(() => {
     let isMounted = true;
     const unsubscribers: Array<() => void> = [];
 
-    const requestUserPermissions = async () => {
-      const authStatus = await messaging().requestPermission();
-      const enabled =
-        authStatus === messaging.AuthorizationStatus.AUTHORIZED ||
-        authStatus === messaging.AuthorizationStatus.PROVISIONAL;
+    Appearance.setColorScheme('light');
+    AutoBeacon.configureTransparentSystemBars(true);
 
-      if (!enabled || !isMounted) {
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        AutoBeacon.configureTransparentSystemBars(true);
+      }
+    });
+    unsubscribers.push(() => appStateSub.remove());
+
+    const setupAndroidMessaging = async () => {
+      const messagingInstance = getMessaging();
+      await getFCMToken();
+
+      if (!isMounted) {
         return;
       }
 
-      AutoBeacon.logSomething(
-        'DEBUG',
-        'HomeScreen:requestUserPermissions',
-        `Authorization status: ${authStatus}`
-      );
+      setBackgroundMessageHandler(messagingInstance, async (remoteMessage) => {
+        console.log('Background message handled:', remoteMessage);
 
-      await getFCMToken();
+        const rawScreen = remoteMessage.data?.screen;
+        const screen = typeof rawScreen === 'string' ? rawScreen : '';
+        await sendLocalNotification(
+          screen,
+          remoteMessage.notification?.title ?? '',
+          remoteMessage.notification?.body ?? ''
+        );
+      });
 
-      if (Platform.OS === 'android') {
-        messaging().setBackgroundMessageHandler(async (remoteMessage) => {
-          console.log('Background message handled:', remoteMessage);
-
-          const rawScreen = remoteMessage.data?.screen;
-          const screen = typeof rawScreen === 'string' ? rawScreen : '';
-          await sendLocalNotification(
-            screen,
-            remoteMessage.notification?.title ?? '',
-            remoteMessage.notification?.body ?? ''
-          );
-        });
-
-        const unsubscribeOnMessage = messaging().onMessage((remoteMessage) => {
+      const unsubscribeOnMessage = onMessage(
+        messagingInstance,
+        (remoteMessage) => {
           console.log('Foreground message:', remoteMessage);
           const rawScreen = remoteMessage.data?.screen;
           const screen = typeof rawScreen === 'string' ? rawScreen : '';
@@ -191,34 +228,39 @@ const App = () => {
             remoteMessage.notification?.title ?? '',
             remoteMessage.notification?.body ?? ''
           );
-        });
+        }
+      );
 
-        const unsubscribeOnOpened = messaging().onNotificationOpenedApp(
-          (remoteMessage) => {
-            console.log(
-              'App opened by notification while in foreground:',
-              remoteMessage
-            );
+      const unsubscribeOnOpened = onNotificationOpenedApp(
+        messagingInstance,
+        (remoteMessage) => {
+          console.log(
+            'App opened by notification while in foreground:',
+            remoteMessage
+          );
+          if (remoteMessage.data) {
+            navigateFromNotificationData(remoteMessage.data);
           }
+        }
+      );
+
+      unsubscribers.push(unsubscribeOnMessage, unsubscribeOnOpened);
+
+      getInitialNotification(messagingInstance).then((remoteMessage) => {
+        console.log(
+          'App opened by notification from closed state:',
+          remoteMessage
         );
-
-        unsubscribers.push(unsubscribeOnMessage, unsubscribeOnOpened);
-
-        messaging()
-          .getInitialNotification()
-          .then((remoteMessage) => {
-            console.log(
-              'App opened by notification from closed state:',
-              remoteMessage
-            );
-          });
-      }
+        if (remoteMessage?.data) {
+          navigateFromNotificationData(remoteMessage.data);
+        }
+      });
     };
 
     const initFirebase = async () => {
       const crashlytics = getCrashlytics();
       await setCrashlyticsCollectionEnabled(crashlytics, true);
-
+      await setAnalyticsCollectionEnabled(getAnalytics(), true);
       const defaultHandler = ErrorUtils.getGlobalHandler();
 
       ErrorUtils.setGlobalHandler((error: Error, isFatal?: boolean) => {
@@ -229,13 +271,12 @@ const App = () => {
         }
       });
 
-      await requestUserPermissions();
+      await setupAndroidMessaging();
     };
 
-    const initAPNS = () => {
+    const initAPNS = (shouldRequestPermissionsNow: boolean) => {
       PushNotificationIOS.addEventListener('register', (token) => {
         console.log('APNs Device Token:', token);
-        // Send this hex token to your backend server
       });
 
       PushNotificationIOS.addEventListener('registrationError', (error) => {
@@ -257,11 +298,13 @@ const App = () => {
         );
       });
 
-      PushNotificationIOS.requestPermissions({
-        alert: true,
-        badge: true,
-        sound: true,
-      });
+      if (shouldRequestPermissionsNow) {
+        PushNotificationIOS.requestPermissions({
+          alert: true,
+          badge: true,
+          sound: true,
+        });
+      }
 
       PushNotificationIOS.getInitialNotification().then((notification) => {
         if (notification) {
@@ -278,7 +321,38 @@ const App = () => {
     });
     unsubscribers.push(unsubscribeNotifee);
 
+    const refreshReturningUserSession = async (
+      name: string,
+      identifier: string
+    ) => {
+      try {
+        const authResult = await authenticateUser(name, identifier);
+        if (!isMounted) {
+          return;
+        }
+
+        if (authResult.status === 'success') {
+          await saveAuthSession(name, identifier, authResult.tripSummary);
+        } else if (authResult.status === 'invalid_credentials') {
+          await clearAuthSession();
+          if (navigationRef.isReady()) {
+            navigationRef.reset({
+              index: 0,
+              routes: [{ name: 'LoginScreen' }],
+            });
+          }
+        }
+      } catch (error) {
+        console.warn('Background session refresh failed:', error);
+      }
+    };
+
     const initializeApp = async () => {
+      let resolvedRoute: 'LoginScreen' | 'MainTabs' = 'LoginScreen';
+      let resolvedTripSummary: TripSummary | null = null;
+      let returningCredentials: { name: string; identifier: string } | null =
+        null;
+
       try {
         await AutoBeacon.initSDK();
         await AutoBeacon.setAppReleaseMode(false);
@@ -286,23 +360,42 @@ const App = () => {
         await AutoBeacon.setDeviceLocation();
       } catch (error) {
         console.error('Failed to initialize AutoBeacon SDK:', error);
-      } finally {
-        if (isMounted) {
-          setIsSdkReady(true);
+      }
+
+      try {
+        const session = await getStoredAuthSession();
+
+        if (session.isLoggedIn && session.name && session.identifier) {
+          resolvedRoute = 'MainTabs';
+          resolvedTripSummary = session.cachedTripSummary;
+          returningCredentials = {
+            name: session.name,
+            identifier: session.identifier,
+          };
         }
+      } catch (error) {
+        console.error('Failed to restore user session:', error);
+        resolvedRoute = 'LoginScreen';
       }
 
       if (!isMounted) {
         return;
       }
 
-      if (Platform.OS === 'ios') {
-        await requestNotificationPermissionForIos();
-        initAPNS();
-      } else if (Platform.OS === 'android') {
-        await PermissionsAndroid.request(
-          PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
+      setInitialTripSummary(resolvedTripSummary);
+      setInitialRoute(resolvedRoute);
+      setIsAppReady(true);
+
+      if (returningCredentials) {
+        refreshReturningUserSession(
+          returningCredentials.name,
+          returningCredentials.identifier
         );
+      }
+
+      if (Platform.OS === 'ios') {
+        initAPNS(resolvedRoute === 'LoginScreen');
+      } else if (Platform.OS === 'android') {
         await initFirebase();
       }
     };
@@ -320,90 +413,87 @@ const App = () => {
     };
   }, []);
 
-  if (!isSdkReady) {
-    return <View style={styles.loadingContainer} />;
+  if (!isAppReady) {
+    return (
+      <View style={styles.loadingContainer}>
+        <StatusBar barStyle="dark-content" />
+      </View>
+    );
   }
 
   return (
     <NavigationContainer ref={navigationRef} onReady={handleNavigationReady}>
+      <StatusBar barStyle="dark-content" />
       <Stack.Navigator
+        initialRouteName={initialRoute}
         screenOptions={{
+          contentStyle: {
+            backgroundColor: COLORS.backgroundLightPrimary,
+          },
           headerStyle: {
             backgroundColor: COLORS.primary,
           },
-          headerTintColor: COLORS.white,
+          headerTintColor: COLORS.backgroundLightPrimary,
           headerTitleStyle: {
             fontWeight: 'normal',
           },
         }}
       >
         <Stack.Screen
-          name="SplashScreen"
-          component={SplashScreen}
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
           name="LoginScreen"
           component={LoginScreen}
           options={{ headerShown: false }}
         />
         <Stack.Screen
-          name="TripSummaryScreen"
-          component={TripSummaryScreen}
+          name="MainTabs"
+          component={MainTabNavigator}
+          initialParams={
+            initialTripSummary ? { tripSummary: initialTripSummary } : undefined
+          }
           options={{
-            title: 'AutoBeacon SDK',
-            headerBackVisible: false,
+            headerShown: false,
+            gestureEnabled: false,
           }}
         />
         <Stack.Screen
-          name="HomeScreen"
-          component={HomeScreen}
-          options={getHomeScreenOptions}
-        />
-        <Stack.Screen
-          name="AllTripsScreen"
-          component={AllTripsScreen}
-          options={{ title: 'All Trips' }}
+          name="AllNotificationsScreen"
+          component={AllNotificationsScreen}
+          options={{ headerShown: false }}
         />
         <Stack.Screen
           name="TripDetailScreen"
           component={TripDetailScreen}
-          options={{ title: 'Trip Detail' }}
+          options={{ headerShown: false }}
         />
         <Stack.Screen
           name="TripMapScreen"
           component={TripMapScreen}
-          options={{ title: 'Trip Detail - Map' }}
+          options={{ headerShown: false }}
         />
         <Stack.Screen
           name="TripTrendScreen"
           component={TripTrendScreen}
-          options={{ title: 'Trip Trend' }}
-        />
-        <Stack.Screen
-          name="SettingsScreen"
-          component={SettingsScreen}
-          options={{ title: 'General Settings' }}
+          options={{ headerShown: false }}
         />
         <Stack.Screen
           name="PermissionSettingsScreen"
           component={PermissionSettingsScreen}
-          options={{ title: 'Permission Settings' }}
+          options={{ headerShown: false }}
         />
         <Stack.Screen
           name="AISummaryScreen"
           component={AISummaryScreen}
-          options={{ title: 'AI Data Insights' }}
+          options={{ headerShown: false }}
         />
         <Stack.Screen
           name="DrivingTutorialsScreen"
           component={DrivingTutorialsScreen}
-          options={{ title: 'Safe Driving Tutorials' }}
+          options={{ headerShown: false }}
         />
         <Stack.Screen
           name="DrivingAlertsScreen"
           component={DrivingAlertsScreen}
-          options={{ title: 'Driving Alerts' }}
+          options={{ headerShown: false }}
         />
       </Stack.Navigator>
     </NavigationContainer>
@@ -413,7 +503,7 @@ const App = () => {
 const styles = StyleSheet.create({
   loadingContainer: {
     flex: 1,
-    backgroundColor: COLORS.primary,
+    backgroundColor: COLORS.backgroundLightPrimary,
   },
 });
 

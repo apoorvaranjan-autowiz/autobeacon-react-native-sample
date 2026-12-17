@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Attributes required by the native AutoBeacon SDK dependency -->
+    <attr name="headerColor" format="color" />
+    <attr name="eventsEnabled" format="boolean" />
+</resources>
