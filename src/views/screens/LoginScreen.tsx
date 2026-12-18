@@ -19,19 +19,13 @@ import COLORS from '../../const/colors';
 import BrandDesciptionImg from '../../assets/img_brand_description.svg';
 import { authenticateUser, saveAuthSession } from '../../utils/auth';
 
-type InputField = 'name' | 'identifier';
-
 const LoginScreen = ({ navigation }: any) => {
   const isMountedRef = useRef(true);
-  const identifierInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const [loading, setLoading] = useState(false);
-  const [focusedField, setFocusedField] = useState<InputField | null>(null);
-  const [inputs, setInputs] = useState({ name: '', identifier: '' });
-  const [errors, setErrors] = useState<{
-    name?: string | null;
-    identifier?: string | null;
-  }>({});
+  const [isIdentifierFocused, setIsIdentifierFocused] = useState(false);
+  const [identifier, setIdentifier] = useState('');
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     return () => {
@@ -39,15 +33,11 @@ const LoginScreen = ({ navigation }: any) => {
     };
   }, []);
 
-  const handleOnChange = (text: string, field: InputField) => {
-    setInputs((prevState) => ({ ...prevState, [field]: text }));
-    if (errors[field]) {
-      setErrors((prevState) => ({ ...prevState, [field]: null }));
+  const handleIdentifierChange = (text: string) => {
+    setIdentifier(text);
+    if (error) {
+      setError(null);
     }
-  };
-
-  const handleError = (errorMessage: string | null, field: InputField) => {
-    setErrors((prevState) => ({ ...prevState, [field]: errorMessage }));
   };
 
   const validate = () => {
@@ -57,30 +47,21 @@ const LoginScreen = ({ navigation }: any) => {
 
     Keyboard.dismiss();
 
-    const trimmedName = inputs.name.trim();
-    const trimmedIdentifier = inputs.identifier.trim();
-    let valid = true;
-
-    if (!trimmedName) {
-      handleError('Please enter your name', 'name');
-      valid = false;
-    }
+    const trimmedIdentifier = identifier.trim();
 
     if (!trimmedIdentifier) {
-      handleError('Please enter your unique identifier', 'identifier');
-      valid = false;
+      setError('Please enter your unique identifier');
+      return;
     }
 
-    if (valid) {
-      signIn(trimmedName, trimmedIdentifier);
-    }
+    signIn(trimmedIdentifier);
   };
 
-  const signIn = async (name: string, identifier: string) => {
+  const signIn = async (trimmedIdentifier: string) => {
     setLoading(true);
 
     try {
-      const authResult = await authenticateUser(name, identifier);
+      const authResult = await authenticateUser(trimmedIdentifier);
 
       if (!isMountedRef.current) {
         return;
@@ -104,7 +85,7 @@ const LoginScreen = ({ navigation }: any) => {
         return;
       }
 
-      await saveAuthSession(name, identifier, authResult.tripSummary);
+      await saveAuthSession(trimmedIdentifier, authResult.tripSummary);
 
       if (!isMountedRef.current) {
         return;
@@ -131,11 +112,11 @@ const LoginScreen = ({ navigation }: any) => {
     }
   };
 
-  const getInputBorderColor = (field: InputField) => {
-    if (errors[field]) {
+  const getInputBorderColor = () => {
+    if (error) {
       return COLORS.error;
     }
-    if (focusedField === field) {
+    if (isIdentifierFocused) {
       return COLORS.accent;
     }
     return COLORS.textDarkSecondary;
@@ -172,40 +153,8 @@ const LoginScreen = ({ navigation }: any) => {
           <View style={styles.formContainer}>
             <View style={styles.fieldGroup}>
               <TextInput
-                style={[
-                  styles.input,
-                  { borderColor: getInputBorderColor('name') },
-                ]}
-                value={inputs.name}
-                placeholder="Name*"
-                placeholderTextColor={COLORS.textDarkSecondary}
-                autoCapitalize="words"
-                autoCorrect={false}
-                returnKeyType="next"
-                cursorColor={COLORS.primary}
-                submitBehavior="submit"
-                editable={!loading}
-                onChangeText={(text) => handleOnChange(text, 'name')}
-                onFocus={() => {
-                  setFocusedField('name');
-                  handleError(null, 'name');
-                }}
-                onBlur={() => setFocusedField(null)}
-                onSubmitEditing={() => identifierInputRef.current?.focus()}
-              />
-              {errors.name ? (
-                <Text style={styles.errorText}>{errors.name}</Text>
-              ) : null}
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <TextInput
-                ref={identifierInputRef}
-                style={[
-                  styles.input,
-                  { borderColor: getInputBorderColor('identifier') },
-                ]}
-                value={inputs.identifier}
+                style={[styles.input, { borderColor: getInputBorderColor() }]}
+                value={identifier}
                 placeholder="Unique Identifier*"
                 placeholderTextColor={COLORS.textDarkSecondary}
                 autoCapitalize="none"
@@ -213,17 +162,15 @@ const LoginScreen = ({ navigation }: any) => {
                 cursorColor={COLORS.primary}
                 returnKeyType="done"
                 editable={!loading}
-                onChangeText={(text) => handleOnChange(text, 'identifier')}
+                onChangeText={handleIdentifierChange}
                 onFocus={() => {
-                  setFocusedField('identifier');
-                  handleError(null, 'identifier');
+                  setIsIdentifierFocused(true);
+                  setError(null);
                 }}
-                onBlur={() => setFocusedField(null)}
+                onBlur={() => setIsIdentifierFocused(false)}
                 onSubmitEditing={validate}
               />
-              {errors.identifier ? (
-                <Text style={styles.errorText}>{errors.identifier}</Text>
-              ) : null}
+              {error ? <Text style={styles.errorText}>{error}</Text> : null}
             </View>
 
             <TouchableOpacity

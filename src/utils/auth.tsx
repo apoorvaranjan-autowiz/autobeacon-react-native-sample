@@ -17,10 +17,11 @@ export type AuthResult =
 
 export const STORAGE_KEYS = {
   IS_LOGGED_IN: 'isUserLoggedIn',
-  USER_NAME: 'loggedInUserName',
   USER_IDENTIFIER: 'loggedInUserIdentifier',
   CACHED_TRIP_SUMMARY: 'cachedTripSummary',
 } as const;
+
+const LEGACY_USER_NAME_KEY = 'loggedInUserName';
 
 export const parseTripSummary = (rawResult: unknown): TripSummary => {
   const parsed =
@@ -41,19 +42,14 @@ export const parseTripSummary = (rawResult: unknown): TripSummary => {
 };
 
 export const authenticateUser = async (
-  name: string,
   identifier: string
 ): Promise<AuthResult> => {
   try {
     const result = await AutoBeacon.loginOrRegisterNewUser(
-      name,
       identifier,
       'My Car',
-      'India',
-      'Maruti Suzuki',
-      '800',
-      'TEST123',
-      '',
+      'Honda City',
+      '2025',
       '',
       ''
     );
@@ -70,12 +66,11 @@ export const authenticateUser = async (
 };
 
 export const saveAuthSession = async (
-  name: string,
   identifier: string,
   tripSummary: TripSummary
 ): Promise<void> => {
   await Promise.all([
-    AsyncStorage.setItem(STORAGE_KEYS.USER_NAME, name),
+    AsyncStorage.removeItem(LEGACY_USER_NAME_KEY),
     AsyncStorage.setItem(STORAGE_KEYS.USER_IDENTIFIER, identifier),
     AsyncStorage.setItem(STORAGE_KEYS.IS_LOGGED_IN, 'true'),
     AsyncStorage.setItem(
@@ -87,17 +82,14 @@ export const saveAuthSession = async (
 
 export const getStoredAuthSession = async (): Promise<{
   isLoggedIn: boolean;
-  name: string;
   identifier: string;
   cachedTripSummary: TripSummary | null;
 }> => {
-  const [isLoggedInRaw, nameRaw, identifierRaw, cachedSummaryRaw] =
-    await Promise.all([
-      AsyncStorage.getItem(STORAGE_KEYS.IS_LOGGED_IN),
-      AsyncStorage.getItem(STORAGE_KEYS.USER_NAME),
-      AsyncStorage.getItem(STORAGE_KEYS.USER_IDENTIFIER),
-      AsyncStorage.getItem(STORAGE_KEYS.CACHED_TRIP_SUMMARY),
-    ]);
+  const [isLoggedInRaw, identifierRaw, cachedSummaryRaw] = await Promise.all([
+    AsyncStorage.getItem(STORAGE_KEYS.IS_LOGGED_IN),
+    AsyncStorage.getItem(STORAGE_KEYS.USER_IDENTIFIER),
+    AsyncStorage.getItem(STORAGE_KEYS.CACHED_TRIP_SUMMARY),
+  ]);
 
   let cachedTripSummary: TripSummary | null = null;
   if (cachedSummaryRaw) {
@@ -110,7 +102,6 @@ export const getStoredAuthSession = async (): Promise<{
 
   return {
     isLoggedIn: isLoggedInRaw === 'true',
-    name: nameRaw ?? '',
     identifier: identifierRaw ?? '',
     cachedTripSummary,
   };
@@ -119,7 +110,7 @@ export const getStoredAuthSession = async (): Promise<{
 export const clearAuthSession = async (): Promise<void> => {
   await Promise.all([
     AsyncStorage.removeItem(STORAGE_KEYS.IS_LOGGED_IN),
-    AsyncStorage.removeItem(STORAGE_KEYS.USER_NAME),
+    AsyncStorage.removeItem(LEGACY_USER_NAME_KEY),
     AsyncStorage.removeItem(STORAGE_KEYS.USER_IDENTIFIER),
     AsyncStorage.removeItem(STORAGE_KEYS.CACHED_TRIP_SUMMARY),
   ]);

@@ -321,18 +321,15 @@ const App = () => {
     });
     unsubscribers.push(unsubscribeNotifee);
 
-    const refreshReturningUserSession = async (
-      name: string,
-      identifier: string
-    ) => {
+    const refreshReturningUserSession = async (identifier: string) => {
       try {
-        const authResult = await authenticateUser(name, identifier);
+        const authResult = await authenticateUser(identifier);
         if (!isMounted) {
           return;
         }
 
         if (authResult.status === 'success') {
-          await saveAuthSession(name, identifier, authResult.tripSummary);
+          await saveAuthSession(identifier, authResult.tripSummary);
         } else if (authResult.status === 'invalid_credentials') {
           await clearAuthSession();
           if (navigationRef.isReady()) {
@@ -350,8 +347,7 @@ const App = () => {
     const initializeApp = async () => {
       let resolvedRoute: 'LoginScreen' | 'MainTabs' = 'LoginScreen';
       let resolvedTripSummary: TripSummary | null = null;
-      let returningCredentials: { name: string; identifier: string } | null =
-        null;
+      let returningIdentifier: string | null = null;
 
       try {
         await AutoBeacon.initSDK();
@@ -365,13 +361,10 @@ const App = () => {
       try {
         const session = await getStoredAuthSession();
 
-        if (session.isLoggedIn && session.name && session.identifier) {
+        if (session.isLoggedIn && session.identifier) {
           resolvedRoute = 'MainTabs';
           resolvedTripSummary = session.cachedTripSummary;
-          returningCredentials = {
-            name: session.name,
-            identifier: session.identifier,
-          };
+          returningIdentifier = session.identifier;
         }
       } catch (error) {
         console.error('Failed to restore user session:', error);
@@ -386,11 +379,8 @@ const App = () => {
       setInitialRoute(resolvedRoute);
       setIsAppReady(true);
 
-      if (returningCredentials) {
-        refreshReturningUserSession(
-          returningCredentials.name,
-          returningCredentials.identifier
-        );
+      if (returningIdentifier) {
+        refreshReturningUserSession(returningIdentifier);
       }
 
       if (Platform.OS === 'ios') {
