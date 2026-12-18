@@ -30,7 +30,6 @@ import {
   setCrashlyticsCollectionEnabled,
   recordError,
 } from '@react-native-firebase/crashlytics';
-
 import {
   getAnalytics,
   setAnalyticsCollectionEnabled,
@@ -38,6 +37,7 @@ import {
 
 import LoginScreen from './views/screens/LoginScreen';
 import {
+  AppAlertHost,
   AutoBeacon,
   MainTabNavigator,
   AllNotificationsScreen,
@@ -413,94 +413,103 @@ const App = () => {
     };
   }, []);
 
-  if (!isAppReady) {
-    return (
-      <View style={styles.loadingContainer}>
-        <StatusBar barStyle="dark-content" />
-      </View>
-    );
-  }
-
   return (
-    <NavigationContainer ref={navigationRef} onReady={handleNavigationReady}>
-      <StatusBar barStyle="dark-content" />
-      <Stack.Navigator
-        initialRouteName={initialRoute}
-        screenOptions={{
-          contentStyle: {
-            backgroundColor: COLORS.backgroundLightPrimary,
-          },
-          headerStyle: {
-            backgroundColor: COLORS.primary,
-          },
-          headerTintColor: COLORS.backgroundLightPrimary,
-          headerTitleStyle: {
-            fontWeight: 'normal',
-          },
-        }}
-      >
-        <Stack.Screen
-          name="LoginScreen"
-          component={LoginScreen}
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="MainTabs"
-          component={MainTabNavigator}
-          initialParams={
-            initialTripSummary ? { tripSummary: initialTripSummary } : undefined
-          }
-          options={{
-            headerShown: false,
-            gestureEnabled: false,
-          }}
-        />
-        <Stack.Screen
-          name="AllNotificationsScreen"
-          component={AllNotificationsScreen}
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="TripDetailScreen"
-          component={TripDetailScreen}
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="TripMapScreen"
-          component={TripMapScreen}
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="TripTrendScreen"
-          component={TripTrendScreen}
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="PermissionSettingsScreen"
-          component={PermissionSettingsScreen}
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="AISummaryScreen"
-          component={AISummaryScreen}
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="DrivingTutorialsScreen"
-          component={DrivingTutorialsScreen}
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="DrivingAlertsScreen"
-          component={DrivingAlertsScreen}
-          options={{ headerShown: false }}
-        />
-      </Stack.Navigator>
-    </NavigationContainer>
+    <View style={styles.root}>
+      {!isAppReady ? (
+        <View style={styles.loadingContainer}>
+          <StatusBar barStyle="dark-content" />
+        </View>
+      ) : (
+        <NavigationContainer
+          ref={navigationRef}
+          onReady={handleNavigationReady}
+        >
+          <StatusBar barStyle="dark-content" />
+          <Stack.Navigator
+            initialRouteName={initialRoute}
+            screenOptions={{
+              contentStyle: {
+                backgroundColor: COLORS.backgroundLightPrimary,
+              },
+              headerStyle: {
+                backgroundColor: COLORS.primary,
+              },
+              headerTintColor: COLORS.backgroundLightPrimary,
+              headerTitleStyle: {
+                fontWeight: 'normal',
+              },
+            }}
+          >
+            <Stack.Screen
+              name="LoginScreen"
+              component={LoginScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="MainTabs"
+              component={MainTabNavigator}
+              initialParams={
+                initialTripSummary
+                  ? { tripSummary: initialTripSummary }
+                  : undefined
+              }
+              options={{
+                headerShown: false,
+                gestureEnabled: false,
+              }}
+            />
+            <Stack.Screen
+              name="AllNotificationsScreen"
+              component={AllNotificationsScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="TripDetailScreen"
+              component={TripDetailScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="TripMapScreen"
+              component={TripMapScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="TripTrendScreen"
+              component={TripTrendScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="PermissionSettingsScreen"
+              component={PermissionSettingsScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="AISummaryScreen"
+              component={AISummaryScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="DrivingTutorialsScreen"
+              component={DrivingTutorialsScreen}
+              options={{ headerShown: false }}
+            />
+            <Stack.Screen
+              name="DrivingAlertsScreen"
+              component={DrivingAlertsScreen}
+              options={{ headerShown: false }}
+            />
+          </Stack.Navigator>
+        </NavigationContainer>
+      )}
+      <AppAlertHost />
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   loadingContainer: {
     flex: 1,
     backgroundColor: COLORS.backgroundLightPrimary,

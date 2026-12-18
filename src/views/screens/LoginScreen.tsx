@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -14,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppAlert } from '@autobeacon/autobeacon-react-native';
 
 import COLORS from '../../const/colors';
 import BrandDesciptionImg from '../../assets/img_brand_description.svg';
@@ -88,7 +88,7 @@ const LoginScreen = ({ navigation }: any) => {
 
       if (authResult.status === 'invalid_credentials') {
         setLoading(false);
-        Alert.alert(
+        AppAlert.alert(
           'Registration Failed',
           "Credentials Don't Match. Please try again with correct credentials."
         );
@@ -97,7 +97,7 @@ const LoginScreen = ({ navigation }: any) => {
 
       if (authResult.status === 'error') {
         setLoading(false);
-        Alert.alert(
+        AppAlert.alert(
           'ERROR!',
           'Some error occurred while signing in. Please try again.'
         );
@@ -127,7 +127,7 @@ const LoginScreen = ({ navigation }: any) => {
       }
 
       setLoading(false);
-      Alert.alert('ERROR!', 'Failed to save user data. Please try again.');
+      AppAlert.alert('ERROR!', 'Failed to save user data. Please try again.');
     }
   };
 
